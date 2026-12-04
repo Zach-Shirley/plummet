@@ -95,9 +95,9 @@ function finish() {
     if (sim.outcome === 'finish') {
       const frac = courseGems ? sim.gems / courseGems : 1;
       const s = frac >= 0.7 ? 3 : frac >= 0.4 ? 2 : 1;
-      const all = store.stars; all[idx] = Math.max(all[idx] || 0, s); localStorage.setItem('plummet.stars', JSON.stringify(all));
+      const all = store.stars; const prevBest = all[idx] || 0; all[idx] = Math.max(prevBest, s); localStorage.setItem('plummet.stars', JSON.stringify(all));
       $('end-title').textContent = 'Course clear!';
-      $('end-text').textContent = `${c.name}: ${sim.gems} of ${courseGems} sparks. 2 stars at 40%, 3 stars at 70%.`;
+      $('end-text').textContent = `${c.name}: ${sim.gems} of ${courseGems} sparks. 2 stars at 40%, 3 stars at 70%.` + (prevBest > s ? ` Your best is still ${'★'.repeat(prevBest)}.` : s > prevBest && prevBest ? ' New best!' : '');
       $('end-stars').innerHTML = '★'.repeat(s) + '<i>' + '★'.repeat(3 - s) + '</i>';
       const next = idx + 1 < COURSES.length;
       $('end-primary').textContent = next ? 'Next course' : 'Back to courses';
@@ -150,7 +150,9 @@ function openCourses() {
     b.className = 'level'; b.type = 'button';
     b.disabled = i > 0 && !st[i - 1] && !st[i];
     const s = st[i] || 0;
-    b.innerHTML = `<b>${i + 1}</b><span>${c.name}</span><em>${c.meters} m · ${c.brief}</em><span class="st">${'★'.repeat(s)}<i>${'★'.repeat(3 - s)}</i></span>`;
+    const stars = b.disabled ? `<span class="lock">🔒 Finish course ${i}</span>` : `<span class="st">${'★'.repeat(s)}<i>${'★'.repeat(3 - s)}</i></span>`;
+    b.innerHTML = `<b>${i + 1}</b><span>${c.name}</span><em>${c.meters} m · ${c.brief}</em>${stars}`;
+    if (b.disabled) b.setAttribute('aria-label', `${c.name}, locked`);
     b.addEventListener('click', () => { unlock(); sfx('click'); start({ kind: 'course', index: i }); });
     grid.appendChild(b);
   });
