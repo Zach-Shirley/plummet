@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#1b1340" />
+    <meta name="description" content="Plummet: steer a chrome orb down a neon canyon. Dodge pillars, jump gaps, hit ramps and grab sparks." />
+    <meta property="og:title" content="Plummet" />
+    <meta property="og:description" content="A chrome orb, a neon canyon, and a long way down." />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon-192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <title>Plummet</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+
+    <div class="hud" id="hud" hidden>
+      <div class="pill big"><b id="dist">0</b><small>m</small></div>
+      <div class="pill"><span class="spark">◆</span><b id="gems">0</b></div>
+      <div class="pill dim" id="best-pill"><small>Best</small><b id="best">0</b></div>
+      <div class="pill dim" id="zone">Dusk Canyon</div>
+      <button class="pill btn-pause" id="pause" type="button" aria-label="Pause">❚❚</button>
+    </div>
+    <div class="progress" id="progress" hidden><i id="progress-bar"></i></div>
+    <div class="banner" id="banner"></div>
+    <div class="touch-hint" id="touch-hint" hidden>Drag to steer · Tap to jump</div>
+
+    <section class="overlay" id="menu">
+      <div class="panel">
+        <h1 class="logo">PLUMMET</h1>
+        <p class="tag">A chrome orb. A neon canyon. A long way down.</p>
+        <button class="btn primary" id="play-endless" type="button">Endless Descent</button>
+        <button class="btn" id="play-courses" type="button">Courses <span id="stars-total"></span></button>
+        <button class="btn" id="how-btn" type="button">How to play</button>
+        <div class="toggles">
+          <button class="chip" id="music-btn" type="button" aria-pressed="true">♪ Music</button>
+          <button class="chip" id="sfx-btn" type="button" aria-pressed="true">🔊 Sound</button>
+        </div>
+        <p class="records" id="records"></p>
+      </div>
+    </section>
+
+    <section class="overlay" id="courses" hidden>
+      <div class="panel wide">
+        <h2>Courses</h2>
+        <p class="tag">Six fixed runs to a finish gate. Collect sparks for stars.</p>
+        <div class="level-grid" id="level-grid"></div>
+        <button class="btn ghost" id="courses-back" type="button">Back</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="how" hidden>
+      <div class="panel">
+        <h2>How to play</h2>
+        <ul class="how">
+          <li>Your orb rolls downhill by itself, faster and faster.</li>
+          <li><b>Steer</b> with ← → or A / D. On touch, drag left and right.</li>
+          <li><b>Jump</b> with Space, ↑ or W. On touch, tap.</li>
+          <li>Don't fall off, and don't hit the <b>pillars</b> or the sliding <b>sweeper bars</b>. You can jump over both.</li>
+          <li>Golden <b>ramps</b> launch you over the widest gaps.</li>
+          <li>Grab ◆ <b>sparks</b> for points. The canyon changes colour as you go deeper.</li>
+        </ul>
+        <button class="btn primary" id="how-close" type="button">Let's roll</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="paused" hidden>
+      <div class="panel">
+        <h2>Paused</h2>
+        <button class="btn primary" id="resume" type="button">Resume</button>
+        <button class="btn" id="restart" type="button">Restart</button>
+        <button class="btn" id="quit" type="button">Main menu</button>
+      </div>
+    </section>
+
+    <section class="overlay" id="end" hidden>
+      <div class="panel">
+        <h2 id="end-title">Wiped out</h2>
+        <p class="tag" id="end-text"></p>
+        <div class="end-stars" id="end-stars"></div>
+        <button class="btn primary" id="end-primary" type="button">Roll again</button>
+        <button class="btn" id="end-secondary" type="button">Menu</button>
+      </div>
+    </section>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
