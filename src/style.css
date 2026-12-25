@@ -41,7 +41,7 @@ html, body { margin: 0; height: 100%; background: #1b1340; overflow: hidden; tou
   background: linear-gradient(180deg, rgba(50, 20, 90, 0.85), rgba(16, 6, 36, 0.92)); border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.6), 0 0 70px rgba(255, 63, 164, 0.2); }
 .panel.wide { width: min(100%, 560px); }
-.logo { margin: 0; text-align: center; font-size: clamp(44px, 12vw, 64px); font-weight: 900; letter-spacing: 0.12em; font-style: italic;
+.logo { margin: 0; text-align: center; font-size: clamp(36px, 11vw, 50px); font-weight: 900; letter-spacing: 0.08em; font-style: italic;
   background: linear-gradient(180deg, #ffffff 0%, #ffd1f0 40%, #ff3fa4 60%, #2ee6ff 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 0 18px rgba(255, 63, 164, 0.5)); }
 .panel h2 { margin: 0; text-align: center; font-size: 28px; }
