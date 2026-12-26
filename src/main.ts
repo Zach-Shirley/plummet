@@ -8,8 +8,9 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 type Mode = { kind: 'endless' } | { kind: 'course'; index: number };
 
 const store = {
-  num(k: string) { return Number(localStorage.getItem(`plummet.${k}`) || 0); },
-  set(k: string, v: unknown) { localStorage.setItem(`plummet.${k}`, String(v)); },
+  // storage can be blocked by the browser: play on without saving
+  num(k: string) { try { return Number(localStorage.getItem(`plummet.${k}`) || 0); } catch { return 0; } },
+  set(k: string, v: unknown) { try { localStorage.setItem(`plummet.${k}`, String(v)); } catch { /* not saved */ } },
   get stars(): number[] { try { return JSON.parse(localStorage.getItem('plummet.stars') || '[]'); } catch { return []; } },
 };
 
@@ -75,14 +76,22 @@ function hud() {
   if (mode.kind === 'course') $('progress-bar').style.width = `${Math.min(100, (sim.z / (courseRows * ROW)) * 100)}%`;
 }
 
+// keeps an endless run's records, however the run ends; true if it beat the best score
+function saveBest() {
+  if (mode.kind !== 'endless') return false;
+  const score = sim.meters + sim.gems * 25;
+  const isBest = score > runBest;
+  if (isBest) store.set('best', score);
+  if (sim.meters > store.num('bestMeters')) store.set('bestMeters', sim.meters);
+  return isBest;
+}
+
 function finish() {
   ended = true; running = false;
   roll(0, false, false);
   const score = sim.meters + sim.gems * 25;
   if (mode.kind === 'endless') {
-    const isBest = score > runBest;
-    if (isBest) store.set('best', score);
-    if (sim.meters > store.num('bestMeters')) store.set('bestMeters', sim.meters);
+    const isBest = saveBest();
     $('end-title').textContent = sim.outcome === 'fall' ? 'Over the edge' : 'Wiped out';
     $('end-text').textContent = `${sim.meters} m and ${sim.gems} sparks · score ${score}`;
     $('end-stars').innerHTML = isBest ? '<span style="font-size:18px;letter-spacing:0">✦ New best score!</span>' : '';
@@ -95,7 +104,7 @@ function finish() {
     if (sim.outcome === 'finish') {
       const frac = courseGems ? sim.gems / courseGems : 1;
       const s = frac >= 0.7 ? 3 : frac >= 0.4 ? 2 : 1;
-      const all = store.stars; const prevBest = all[idx] || 0; all[idx] = Math.max(prevBest, s); localStorage.setItem('plummet.stars', JSON.stringify(all));
+      const all = store.stars; const prevBest = all[idx] || 0; all[idx] = Math.max(prevBest, s); store.set('stars', JSON.stringify(all));
       $('end-title').textContent = 'Course clear!';
       $('end-text').textContent = `${c.name}: ${sim.gems} of ${courseGems} sparks. 2 stars at 40%, 3 stars at 70%.` + (prevBest > s ? ` Your best is still ${'★'.repeat(prevBest)}.` : s > prevBest && prevBest ? ' New best!' : '');
       $('end-stars').innerHTML = '★'.repeat(s) + '<i>' + '★'.repeat(3 - s) + '</i>';
@@ -169,10 +178,10 @@ click('play-endless', () => start({ kind: 'endless' }));
 click('play-courses', openCourses);
 click('courses-back', openMenu);
 click('how-btn', () => show('how'));
-click('how-close', () => { localStorage.setItem('plummet.seenHow', '1'); openMenu(); });
+click('how-close', () => { store.set('seenHow', 1); openMenu(); });
 click('resume', () => pause(false));
-click('restart', () => start(mode));
-click('quit', openMenu);
+click('restart', () => { saveBest(); start(mode); });
+click('quit', () => { saveBest(); openMenu(); });
 click('pause', () => pause(true));
 click('end-primary', () => endPrimary());
 click('end-secondary', () => endSecondary());
@@ -184,7 +193,7 @@ const keys = new Set<string>();
 window.addEventListener('keydown', e => {
   unlock();
   if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') {
-    if (!$('how').hidden) { localStorage.setItem('plummet.seenHow', '1'); return openMenu(); }
+    if (!$('how').hidden) { store.set('seenHow', 1); return openMenu(); }
     if (!$('courses').hidden) return openMenu();
     if (running || paused) pause(!paused);
     return;
@@ -210,6 +219,8 @@ let touchSteer = 0;
 canvas.addEventListener('pointerdown', e => {
   unlock();
   if (!running || paused) return;
+  // a second finger only jumps, so the first keeps steering
+  if (drag && !e.isPrimary) { sim.jump(); return; }
   drag = { id: e.pointerId, x: e.clientX, t: performance.now(), moved: false };
   canvas.setPointerCapture(e.pointerId);
 });
@@ -221,7 +232,7 @@ canvas.addEventListener('pointermove', e => {
 });
 const endDrag = (e: PointerEvent) => {
   if (!drag || drag.id !== e.pointerId) return;
-  if (!drag.moved && performance.now() - drag.t < 300 && running && !paused) sim.jump();
+  if (e.type === 'pointerup' && !drag.moved && performance.now() - drag.t < 300 && running && !paused) sim.jump();
   drag = null; touchSteer = 0;
 };
 canvas.addEventListener('pointerup', endDrag);
@@ -270,7 +281,7 @@ track = new Track({ seed: 7, features: [] });
 sim = new Sim(track, 12, 12, 0);
 view.reset(track);
 requestAnimationFrame(frame);
-if (!localStorage.getItem('plummet.seenHow')) show('how'); else openMenu();
+if (!store.num('seenHow')) show('how'); else openMenu();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {}));

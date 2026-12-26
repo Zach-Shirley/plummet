@@ -5,7 +5,10 @@ let ctx: AudioContext | null = null;
 let master: GainNode, sfxBus: GainNode, musicBus: GainNode;
 let rollGain: GainNode, rollFilter: BiquadFilterNode;
 const KEY = 'plummet';
-const prefs = { music: localStorage.getItem(`${KEY}.music`) !== '0', sfx: localStorage.getItem(`${KEY}.sfx`) !== '0' };
+// storage can be blocked by the browser: play on without saving
+const isOn = (k: string) => { try { return localStorage.getItem(`${KEY}.${k}`) !== '0'; } catch { return true; } };
+const remember = (k: string, on: boolean) => { try { localStorage.setItem(`${KEY}.${k}`, on ? '1' : '0'); } catch { /* not saved */ } };
+const prefs = { music: isOn('music'), sfx: isOn('sfx') };
 const MUSIC_VOL = 0.28;
 
 let noiseBuf: AudioBuffer | null = null;
@@ -41,11 +44,11 @@ export function unlock() {
 }
 export const getPrefs = () => ({ ...prefs });
 export function setMusic(on: boolean) {
-  prefs.music = on; localStorage.setItem(`${KEY}.music`, on ? '1' : '0');
+  prefs.music = on; remember('music', on);
   if (ctx) musicBus.gain.setTargetAtTime(on ? MUSIC_VOL : 0, ctx.currentTime, 0.1);
 }
 export function setSfx(on: boolean) {
-  prefs.sfx = on; localStorage.setItem(`${KEY}.sfx`, on ? '1' : '0');
+  prefs.sfx = on; remember('sfx', on);
   if (ctx) sfxBus.gain.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.05);
 }
 

@@ -22,6 +22,19 @@ describe('track', () => {
   });
 });
 
+describe('finish gate', () => {
+  it('every course marks its gate on the row where the run ends, and endless has none', () => {
+    for (const c of COURSES) {
+      const rows = Math.round((c.meters * 2) / ROW);
+      const t = new Track({ seed: c.seed, features: c.features, length: rows, difficulty: r => Math.min(1, r / rows) * 0.8, maxSpeed: c.maxSpeed });
+      t.ensure(rows + 5);
+      expect(t.rows.flatMap((r, i) => r.finish ? [i] : []), c.name).toEqual([rows]);
+    }
+    const e = new Track({ seed: 9, features: ENDLESS }); e.ensure(2000);
+    expect(e.rows.some(r => r.finish)).toBe(false);
+  });
+});
+
 describe('sim', () => {
   it('rolls forward and speeds up', () => {
     const s = new Sim(new Track({ seed: 1, features: [] }), 14, 30);

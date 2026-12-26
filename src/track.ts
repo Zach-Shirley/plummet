@@ -42,7 +42,8 @@ export class Track {
     for (let i = 0; i < 14; i++) this.push(full(), i > 6 && i % 3 === 0 ? [3] : []);
   }
 
-  private push(cells: T[], gems: number[] = [], finish = false) { this.rows.push({ cells, gems, finish }); }
+  // the finish row is marked here because the last pattern usually runs past it
+  private push(cells: T[], gems: number[] = []) { this.rows.push({ cells, gems, finish: this.rows.length === this.length }); }
   private r(n: number) { return Math.floor(this.rand() * n); }
   private pick<X>(a: X[]) { return a[this.r(a.length)]; }
 
@@ -67,7 +68,7 @@ export class Track {
     const at = this.rows.length;
     if (this.length !== undefined && at >= this.length) {
       // run-out after the finish: wide flat floor
-      this.push(full(), [], at === this.length);
+      this.push(full());
       return;
     }
     const d = this.diff(at);
