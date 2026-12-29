@@ -1,4 +1,5 @@
 // Track generation and collision queries. No rendering.
+import { FIRST_GATE, GATE_EVERY, type PowerId } from './powers';
 // The track is a grid: COLS columns across, rows of ROW units along the run (z grows downhill).
 
 export const COLS = 7;
@@ -9,6 +10,7 @@ export const HALF = (COLS * CELL) / 2;
 export const enum T { Hole = 0, Floor = 1, Block = 2, Ramp = 3 }
 
 export interface Sweeper { row: number; amp: number; speed: number; phase: number; width: number; }
+export interface Gates { row: number; powers: PowerId[]; taken: number }
 export interface Row { cells: T[]; gems: number[]; finish?: boolean; }
 
 export function rng(seed: number) {
@@ -18,13 +20,14 @@ export function rng(seed: number) {
 
 export type Feature = 'holes' | 'gaps' | 'blocks' | 'sweepers' | 'ramps' | 'narrow';
 
-export interface TrackOptions { seed: number; features: Feature[]; length?: number; difficulty?: (row: number) => number; maxSpeed?: number; }
+export interface TrackOptions { seed: number; features: Feature[]; length?: number; difficulty?: (row: number) => number; maxSpeed?: number; gates?: (rand: () => number) => PowerId[]; }
 
 const full = (): T[] => Array(COLS).fill(T.Floor);
 
 export class Track {
   rows: Row[] = [];
   sweepers: Sweeper[] = [];
+  gates: Gates[] = [];
   private rand: () => number;
   private features: Feature[];
   private lastGemCol = 3;
@@ -32,7 +35,7 @@ export class Track {
   private diff: (row: number) => number;
   private landing: number;   // floor rows after a full gap, so a jump never lands in the next one
 
-  constructor(o: TrackOptions) {
+  constructor(private o: TrackOptions) {
     this.rand = rng(o.seed);
     this.features = o.features;
     this.length = o.length;
@@ -69,6 +72,13 @@ export class Track {
     if (this.length !== undefined && at >= this.length) {
       // run-out after the finish: wide flat floor
       this.push(full());
+      return;
+    }
+    if (this.o.gates && at >= FIRST_GATE + this.gates.length * GATE_EVERY) {
+      // three gates side by side on open floor, with room to choose before and to breathe after
+      for (let i = 0; i < 12; i++) this.push(full());
+      this.gates.push({ row: this.rows.length, powers: this.o.gates(this.rand), taken: -1 });
+      for (let i = 0; i < 7; i++) this.push(full());
       return;
     }
     const d = this.diff(at);

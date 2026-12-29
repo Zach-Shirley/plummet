@@ -11,6 +11,7 @@ Steer a chrome orb down a neon wireframe canyon at dusk. It rolls faster and fas
 ## How to play
 
 - **Endless Descent**: as far as you can, for a high score (metres + 25 per spark).
+- **Gates** in Endless Descent: at 150 m, then about every 300 m, the track runs through three gates side by side. The one you roll through is yours: a shield, a spark magnet, a double jump, a slow-down, a glide or a small orb.
 - **Courses**: six fixed runs to a finish gate. Each one introduces something new: holes, gaps, pillars, sweepers, ramps, then everything at once. Collect 40% of the sparks for 2 stars and 70% for 3.
 - Keyboard: ← → or A / D to steer, Space / ↑ / W to jump, P or Esc to pause.
 - Touch: drag left and right to steer, tap to jump.

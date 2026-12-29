@@ -1,6 +1,7 @@
 import './style.css';
-import { Track, ROW } from './track';
+import { HALF, ROW, Track, type Gates } from './track';
 import { Sim, COURSES, ENDLESS, totalGems, type Course } from './sim';
+import { noPowers, offer, power, POWERS } from './powers';
 import { View, ZONES, ZONE_METERS } from './render';
 import { getPrefs, roll, setMusic, setSfx, sfx, unlock } from './audio';
 
@@ -41,8 +42,9 @@ function start(m: Mode) {
   clearTimeout(endTimer);
   runBest = store.num('best');
   if (m.kind === 'endless') {
-    track = new Track({ seed: Math.floor(Math.random() * 1e9), features: ENDLESS, maxSpeed: 32 });
-    sim = new Sim(track, 14, 32, 0.32);
+    const own = noPowers();
+    track = new Track({ seed: Math.floor(Math.random() * 1e9), features: ENDLESS, maxSpeed: 32, gates: rand => offer(own, rand) });
+    sim = new Sim(track, 14, 32, 0.32); sim.own = own;
     $('progress').hidden = true;
   } else {
     const c = COURSES[m.index];
@@ -55,16 +57,33 @@ function start(m: Mode) {
   }
   view.reset(track);
   hideAll();
+  told = false; powers(); choices(null);
   $('hud').hidden = false;
   $('best-pill').hidden = m.kind !== 'endless';
   running = true;
   banner(m.kind === 'endless' ? ZONES[0].name : COURSES[m.index].name);
   sfx('go');
-  if (matchMedia('(pointer: coarse)').matches) { const h = $('touch-hint'); h.hidden = false; h.style.animation = 'none'; void h.offsetWidth; h.style.animation = ''; }
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  if (coarse || !store.num('seenHow')) { $('touch-hint').textContent = coarse ? 'Drag to steer · Tap to jump' : 'Steer with ← → · Space to jump'; store.set('seenHow', 1); const h = $('touch-hint'); h.hidden = false; h.style.animation = 'none'; void h.offsetWidth; h.style.animation = ''; }
 }
 
-function banner(text: string) {
-  const b = $('banner'); b.textContent = text; b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+let told = false;   // "choose a gate" is said once a run
+/** The gates coming up, named at the top of the screen, with the one you're lined up with lit. */
+let choiceRow = -1;
+function choices(ga: Gates | null) {
+  const el = $('choices'); el.hidden = !ga; if (!ga) { choiceRow = -1; return; }
+  if (choiceRow !== ga.row) { choiceRow = ga.row; el.innerHTML = [2, 1, 0].map(i => { const p = power(ga.powers[i]); return `<div style="--c:#${p.color.toString(16).padStart(6, '0')}"><i>${p.icon}</i><b>${p.name}</b><small>${p.does}</small></div>`; }).join(''); }
+  const at = Math.max(0, Math.min(2, Math.floor((sim.x + HALF) / (HALF * 2 / 3))));
+  [...el.children].forEach((c, k) => c.classList.toggle('on', 2 - k === at));
+}
+/** The powers you have, as pictures. */
+function powers() {
+  const list = POWERS.filter(p => p.id !== 'slow' && sim.own[p.id]);
+  $('powers').hidden = !list.length;
+  $('powers').innerHTML = list.map(p => `<span title="${p.name}: ${p.does}">${p.icon}${sim.own[p.id] > 1 ? `<small>×${sim.own[p.id]}</small>` : ''}</span>`).join('');
+}
+function banner(text: string, small = '') {
+  const b = $('banner'); b.textContent = text; if (small) { const s = document.createElement('small'); s.textContent = small; b.append(s); } b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
 }
 
 function hud() {
@@ -254,13 +273,19 @@ function frame(now: number) {
   if (running && !paused && !ended) {
     sim.update(dt, steer());
     for (const ev of sim.drain()) {
-      if (ev === 'gem') { sfx('gem'); for (const k of sim.collected) view.collect(k); }
+      if (ev === 'gem') { sfx('gem'); for (const k of sim.collected) view.collect(k, sim.own.magnet > 0); }
+      else if (ev === 'gate') { const p = power(sim.lastGate!); sfx('zone'); banner(`${p.icon} ${p.name}`, p.does); powers(); }
+      else if (ev === 'saved') { sfx('crash'); banner('Saved!'); powers(); }
+      else if (ev === 'double') sfx('jump');
       else if (ev === 'crash') { sfx('crash'); view.crash(sim); finish(); }
       else if (ev === 'fall') { sfx('fall'); finish(); }
       else if (ev === 'finish') { sfx('finish'); finish(); }
       else sfx(ev);
     }
     roll(sim.speed, sim.grounded, running);
+    const ahead = track.gates.find(g => g.taken < 0);
+    if (!told && ahead && ahead.row - sim.meters < 45) { told = true; banner('Choose a gate'); }
+    choices(ahead && ahead.row - sim.meters < 45 ? ahead : null);
     const zi = Math.floor(sim.meters / ZONE_METERS);
     if (zi > lastZone && mode.kind === 'endless') { lastZone = zi; banner(ZONES[zi % ZONES.length].name); sfx('zone'); }
     hud();
@@ -281,7 +306,7 @@ track = new Track({ seed: 7, features: [] });
 sim = new Sim(track, 12, 12, 0);
 view.reset(track);
 requestAnimationFrame(frame);
-if (!store.num('seenHow')) show('how'); else openMenu();
+openMenu();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {}));
@@ -290,5 +315,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 (window as unknown as Record<string, unknown>).__plummet = {
   get sim() { return sim; },
   get running() { return running; },
+  get track() { return track; }, view,
   start: (i?: number) => start(i === undefined ? { kind: 'endless' } : { kind: 'course', index: i }),
 };

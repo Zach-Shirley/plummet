@@ -1,5 +1,6 @@
 // Ball physics on the track, in track-local coordinates (x across, y up, z downhill). No rendering.
 import { Track, T, ROW, CELL, HALF, type Feature } from './track';
+import { RAILS, noPowers, type Owned, type PowerId } from './powers';
 
 export const R = 0.5;          // ball radius
 export const PILLAR = 1.1;     // pillar footprint (cells are 1.6 wide)
@@ -33,7 +34,11 @@ export class Sim {
   gems = 0;
   outcome: Outcome = 'running';
   collected = new Set<string>();
-  events: ('jump' | 'land' | 'gem' | 'launch' | 'crash' | 'fall' | 'finish')[] = [];
+  events: ('jump' | 'land' | 'gem' | 'launch' | 'crash' | 'fall' | 'finish' | 'gate' | 'saved' | 'double')[] = [];
+  own: Owned = noPowers();
+  lastGate: PowerId | null = null;
+  safe = 0;                    // seconds of rolling through things after the shield breaks
+  private flips = 0;           // extra jumps used since the ground
   private coyote = 0;
   private jumpBuffer = 0;
   private wasRamp = false;
@@ -43,6 +48,8 @@ export class Sim {
     this.speed = speed; this.maxSpeed = maxSpeed;
   }
 
+  /** How wide the orb is: the small orb is about two thirds. */
+  get r() { return this.own.small ? R * 0.66 : R; }
   get meters() { return Math.floor(this.z / 2); }
 
   jump() { this.jumpBuffer = 0.14; }
@@ -60,15 +67,22 @@ export class Sim {
     const target = Math.max(-1, Math.min(1, steer)) * LATERAL;
     this.vx += (target - this.vx) * Math.min(1, dt * 10);
     this.x += this.vx * dt;
+    const at = Math.floor(this.z / ROW), edge = HALF - R;
+    if (Math.abs(this.x) > edge && this.y > -0.3 && this.track.gates.some(g => at >= g.row - RAILS.before && at < g.row + RAILS.after)) { this.x = Math.sign(this.x) * edge; this.vx = 0; }
 
     this.jumpBuffer -= dt;
     this.coyote -= dt;
+    this.safe = Math.max(0, this.safe - dt);
+    if (this.grounded) this.flips = 0;
+    if (this.jumpBuffer > 0 && !this.grounded && this.coyote <= 0 && this.flips < this.own.double) {
+      this.flips++; this.vy = JUMP_V; this.jumpBuffer = 0; this.events.push('double');
+    }
     if (this.jumpBuffer > 0 && (this.grounded || this.coyote > 0)) {
       this.vy = JUMP_V; this.grounded = false; this.coyote = 0; this.jumpBuffer = 0;
       this.events.push('jump');
     }
 
-    this.vy -= GRAVITY * dt;
+    this.vy -= GRAVITY * (this.own.glide && this.vy < 0 ? 0.6 : 1) * dt;
     this.y += this.vy * dt;
     const h = this.track.heightAt(this.x, this.z);
     const onRamp = this.track.cellAt(this.x, this.z) === T.Ramp;
@@ -87,38 +101,60 @@ export class Sim {
     }
     this.wasRamp = onRamp && this.grounded;
 
+    // gates: the one you roll or fly through is yours
+    const gate = this.track.gates.find(g => g.taken < 0);
+    if (gate && gate.taken < 0 && this.z >= gate.row * ROW + ROW / 2) {
+      gate.taken = Math.max(0, Math.min(2, Math.floor((this.x + HALF) / (HALF * 2 / 3))));
+      this.take(gate.powers[gate.taken]);
+    }
     // pillars
-    if (this.y < PILLAR_H) {
+    if (this.y < PILLAR_H && !this.safe) {
       const pr = Math.floor(this.z / ROW), pc = this.track.colAt(this.x);
       for (let r = pr - 1; r <= pr + 1; r++) for (let c = pc - 1; c <= pc + 1; c++) {
         if (this.track.rows[r]?.cells[c] !== T.Block) continue;
         const px = -HALF + (c + 0.5) * CELL, pz = r * ROW + ROW / 2;
-        if (Math.abs(this.x - px) < PILLAR / 2 + R * 0.6 && Math.abs(this.z - pz) < PILLAR / 2 + R * 0.6) return this.end('crash');
+        if (Math.abs(this.x - px) < PILLAR / 2 + this.r * 0.6 && Math.abs(this.z - pz) < PILLAR / 2 + this.r * 0.6) return this.hit('crash');
       }
     }
     // sweepers
     const row = Math.floor(this.z / ROW);
     for (const s of this.track.sweepers) {
-      if (Math.abs(s.row - row) > 1) continue;
+      if (Math.abs(s.row - row) > 1 || this.safe) continue;
       const sz = s.row * ROW + ROW / 2;
       const sx = this.track.sweeperX(s, this.time);
-      if (Math.abs(this.z - sz) < 0.3 + R && Math.abs(this.x - sx) < s.width / 2 + R * 0.8 && this.y < 0.85) return this.end('crash');
+      if (Math.abs(this.z - sz) < 0.3 + this.r && Math.abs(this.x - sx) < s.width / 2 + this.r * 0.8 && this.y < 0.85) return this.hit('crash');
     }
     // sparks
-    for (let r = row - 1; r <= row + 1; r++) {
+    const wide = 0.95 + this.own.magnet * 2.2, ahead = this.own.magnet ? 2 : 1;
+    for (let r = row - 1; r <= row + ahead; r++) {
       const rw = this.track.rows[r];
       if (!rw) continue;
       for (const col of rw.gems) {
         const key = `${r}:${col}`;
         if (this.collected.has(key)) continue;
         const gx = -HALF + (col + 0.5) * CELL, gz = r * ROW + ROW / 2;
-        if (Math.abs(this.x - gx) < 0.95 && Math.abs(this.z - gz) < 1.0 && this.y < 2.4) {
+        if (Math.abs(this.x - gx) < wide && Math.abs(this.z - gz) < (this.own.magnet ? 2.6 : 1.0) && this.y < (this.own.magnet ? 4 : 2.4)) {
           this.collected.add(key); this.gems++; this.events.push('gem');
         }
       }
     }
-    if (this.y < -1.2) return this.end('fall');
+    if (this.y < -1.2) return this.hit('fall');
     if (this.track.length !== undefined && this.z >= this.track.length * ROW) return this.end('finish');
+  }
+
+  private take(id: PowerId) {
+    this.own[id]++; this.lastGate = id;
+    if (id === 'slow') this.speed = Math.max(14, this.speed * 0.75);
+    this.events.push('gate');
+  }
+  /** Something that would end the run, unless a shield is left. */
+  private hit(o: 'crash' | 'fall') {
+    if (!this.own.shield) return this.end(o);
+    this.own.shield--; this.safe = 1.4; this.events.push('saved');
+    if (o === 'fall') {      // back up onto the track, high enough to clear what's left of the gap
+      this.x = Math.max(-HALF + 1, Math.min(HALF - 1, this.x)); this.vx = 0;
+      this.y = 0.1; this.vy = 10; this.grounded = false; this.coyote = 0;
+    }
   }
 
   private end(o: Outcome) {

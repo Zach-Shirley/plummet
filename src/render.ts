@@ -1,6 +1,7 @@
 // three.js scene: a chrome orb on a neon wireframe track that tilts downhill, under a dusk sky.
 import * as THREE from 'three';
-import { Track, T, COLS, CELL, ROW, HALF } from './track';
+import { Track, T, COLS, CELL, ROW, HALF, type Gates } from './track';
+import { RAILS, power } from './powers';
 import { PILLAR, PILLAR_H, R, type Sim } from './sim';
 
 const SLOPE = 0.2;          // downhill tilt (radians)
@@ -49,6 +50,9 @@ export class View {
   private shardVel: THREE.Vector3[] = [];
   private tmp = new THREE.Vector3();
   private finishGate: THREE.Group | null = null;
+  private gates = new Map<Gates, THREE.Group>();
+  private pulled: THREE.Object3D[] = [];     // sparks on their way to a magnet
+  private bubble!: THREE.Mesh;               // the shield
   zoneIndex = 0;
 
   constructor(private canvas: HTMLCanvasElement, private track: Track) {
@@ -129,6 +133,37 @@ export class View {
     this.ballGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: z.grid, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.6 }));
     this.ballGlow.scale.set(2.6, 1.0, 1);
     this.world.add(this.ballGlow);
+    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(R * 1.5, 24, 16), new THREE.MeshBasicMaterial({ color: 0x7cc4ff, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.world.add(this.bubble);
+  }
+
+  // three arches side by side, each with a picture and name of what it gives
+  private addGates(ga: Gates) {
+    const g = new THREE.Group(), w = (HALF * 2) / 3, h = 3.1;
+    ga.powers.forEach((id, i) => {
+      const p = power(id), arch = new THREE.Group(), glow = new THREE.MeshBasicMaterial({ color: p.color });
+      for (const s of [-1, 1]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, h, 0.16), glow); post.position.set(s * (w / 2 - 0.12), h / 2, 0); arch.add(post); }
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(w - 0.08, 0.16, 0.16), glow); bar.position.y = h; arch.add(bar);
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.4, h), new THREE.MeshBasicMaterial({ color: p.color, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false }));
+      pane.position.y = h / 2; arch.add(pane);
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256; const x = c.getContext('2d')!;
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = '118px system-ui, sans-serif'; x.fillStyle = '#fff'; x.fillText(p.icon, 128, 84);
+      let size = 50; do x.font = `900 ${size -= 2}px system-ui, sans-serif`; while (x.measureText(p.name).width > 244);
+      x.lineWidth = 9; x.lineJoin = 'round'; x.strokeStyle = 'rgba(8,4,24,0.9)'; x.strokeText(p.name, 128, 196); x.fillText(p.name, 128, 196);
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      const sign = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false })); sign.scale.set(3.3, 3.3, 1); sign.position.y = h / 2 + 0.2; arch.add(sign);
+      arch.position.x = -HALF + w * (i + 0.5); arch.userData = { pane, sign };
+      g.add(arch);
+    });
+    // side rails along the approach
+    const len = (RAILS.before + RAILS.after) * ROW, mid = (RAILS.after - RAILS.before) * ROW / 2 - ROW / 2;
+    for (const s of [-1, 1]) for (const y of [0.3, 0.75]) { const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, len), new THREE.MeshBasicMaterial({ color: 0xffffff })); rail.position.set(s * (HALF + 0.05), y, mid); g.add(rail); }
+    g.position.z = ga.row * ROW + ROW / 2;
+    this.world.add(g); this.gates.set(ga, g);
+  }
+  private dropGates(ga: Gates, g: THREE.Group) {
+    this.world.remove(g); this.disposeGroup(g); this.gates.delete(ga);
+    g.traverse(o => { const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined; m?.map?.dispose(); m?.dispose(); });
   }
 
   resize(w: number, h: number) {
@@ -145,6 +180,8 @@ export class View {
     for (const m of this.sweepers.values()) this.world.remove(m);
     this.sweepers.clear();
     if (this.shards) { this.world.remove(this.shards); this.shards = null; }
+    for (const [ga, g] of this.gates) this.dropGates(ga, g);
+    this.pulled = [];
     if (this.finishGate) { this.world.remove(this.finishGate); this.finishGate = null; }
     this.ball.visible = true; this.ballGlow.visible = true;
     this.zoneIndex = 0;
@@ -226,11 +263,12 @@ export class View {
     this.world.add(g); this.finishGate = g;
   }
 
-  collect(key: string) {
+  collect(key: string, pull = false) {
     const row = Number(key.split(':')[0]);
     const ch = this.chunks.get(Math.floor(row / CHUNK));
     const gem = ch?.gems.get(key);
-    if (gem) gem.visible = false;
+    if (!gem || !gem.visible) return;
+    if (pull && !this.pulled.includes(gem)) this.pulled.push(gem); else if (!pull) gem.visible = false;
   }
 
   crash(sim: Sim) {
@@ -271,7 +309,12 @@ export class View {
     for (const [c, ch] of this.chunks) if (c < ci - 1) { this.world.remove(ch.group); this.disposeGroup(ch.group); this.chunks.delete(c); }
     // gems spin
     const spin = sim.time * 3;
-    for (const [c, ch] of this.chunks) if (c >= ci - 1 && c <= ci + 3) for (const g of ch.gems.values()) { g.rotation.y = spin; if (g.position.z < sim.z - 1.5) g.visible = false; }
+    for (const [c, ch] of this.chunks) if (c >= ci - 1 && c <= ci + 3) for (const g of ch.gems.values()) { g.rotation.y = spin; if (g.position.z < sim.z - 1.5 && !this.pulled.includes(g)) g.visible = false; }
+    this.pulled = this.pulled.filter(g => {
+      g.position.lerp(this.tmp.set(sim.x, sim.y + sim.r, sim.z + sim.speed * dt), Math.min(1, dt * 16));
+      if (g.position.distanceTo(this.tmp) > 0.6 && g.parent) return true;
+      g.visible = false; return false;
+    });
     // sweepers
     for (const s of this.track.sweepers) {
       if (s.row < row - 4 || s.row > row + CHUNK * 6) { const m = this.sweepers.get(s.row); if (m) { this.world.remove(m); this.sweepers.delete(s.row); } continue; }
@@ -279,8 +322,25 @@ export class View {
       if (!m) { m = new THREE.Mesh(new THREE.BoxGeometry(s.width, 0.7, 0.45), this.sweepMat); this.world.add(m); this.sweepers.set(s.row, m); }
       m.position.set(this.track.sweeperX(s, sim.time), 0.45, s.row * ROW + ROW / 2);
     }
+    // gates
+    for (const ga of this.track.gates) if (!this.gates.has(ga) && ga.row > row - 3 && ga.row < row + CHUNK * 6) this.addGates(ga);
+    for (const [ga, g] of this.gates) {
+      if (ga.row < row - 6) { this.dropGates(ga, g); continue; }
+      g.visible = ga.taken < 0 || sim.z < g.position.z + 1.5;      // out of the camera's way once you're through
+      // the one ahead of you lights up; the ones you left fade
+      const w = (HALF * 2) / 3, at = Math.max(0, Math.min(2, Math.floor((sim.x + HALF) / w)));
+      g.children.slice(0, 3).forEach((a, i) => {
+        const m = (a.userData.pane as THREE.Mesh).material as THREE.MeshBasicMaterial;
+        m.opacity += ((ga.taken < 0 ? (i === at && ga.row - row < 30 ? 0.5 : 0.2) : 0) - m.opacity) * Math.min(1, dt * 14);
+        (a.userData.sign as THREE.Sprite).visible = ga.taken < 0;
+      });
+    }
     // ball
-    this.ball.position.set(sim.x, sim.y + R, sim.z);
+    const size = sim.r / R;
+    this.ball.scale.setScalar(this.ball.scale.x + (size - this.ball.scale.x) * Math.min(1, dt * 8));
+    this.bubble.visible = this.ball.visible && (sim.own.shield > 0 || sim.safe > 0) && (!sim.safe || Math.sin(sim.time * 40) > 0);
+    this.bubble.position.set(sim.x, sim.y + sim.r, sim.z); this.bubble.scale.setScalar(size * (1 + Math.max(0, sim.own.shield - 1) * 0.2));
+    this.ball.position.set(sim.x, sim.y + sim.r, sim.z);
     this.ball.rotation.x += (sim.speed * dt) / R * (sim.outcome === 'running' ? 1 : 0);
     this.ball.rotation.z = -sim.vx * 0.04;
     this.ballGlow.position.set(sim.x, Math.max(0.05, sim.y * 0.2) , sim.z);

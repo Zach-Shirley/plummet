@@ -18,12 +18,14 @@
     <div class="hud" id="hud" hidden>
       <div class="pill big"><b id="dist">0</b><small>m</small></div>
       <div class="pill"><span class="spark">◆</span><b id="gems">0</b></div>
+      <div class="pill powers" id="powers" hidden></div>
       <div class="pill dim" id="best-pill"><small>Best</small><b id="best">0</b></div>
       <div class="pill dim" id="zone">Dusk Canyon</div>
       <button class="pill btn-pause" id="pause" type="button" aria-label="Pause">❚❚</button>
     </div>
     <div class="progress" id="progress" hidden><i id="progress-bar"></i></div>
     <div class="banner" id="banner"></div>
+    <div class="choices" id="choices" hidden></div>
     <div class="touch-hint" id="touch-hint" hidden>Drag to steer · Tap to jump</div>
 
     <section class="overlay" id="menu">
@@ -58,6 +60,7 @@
           <li><b>Jump</b> with Space, ↑ or W. On touch, tap.</li>
           <li>Don't fall off, and don't hit the <b>pillars</b> or the sliding <b>sweeper bars</b>. You can jump over both.</li>
           <li>Golden <b>ramps</b> launch you over the widest gaps.</li>
+          <li>In Endless Descent, <b>gates</b> give you a power: roll through the one you want.</li>
           <li>Grab ◆ <b>sparks</b> for points. The canyon changes colour as you go deeper.</li>
         </ul>
         <button class="btn primary" id="how-close" type="button">Let's roll</button>

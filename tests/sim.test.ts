@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Track, T, COLS, ROW, CELL, HALF } from '../src/track';
 import { Sim, COURSES, ENDLESS } from '../src/sim';
 import { solve } from './solver';
+import { FIRST_GATE, GATE_EVERY, POWERS, noPowers, offer, type PowerId } from '../src/powers';
 
 const colX = (c: number) => -HALF + (c + 0.5) * CELL;
 
@@ -76,5 +77,55 @@ describe('sim', () => {
     track.ensure(130);
     for (let r = 40; r < 52; r++) track.rows[r].cells = Array(COLS).fill(T.Hole); // 24 units: too far to jump
     expect(solve(new Sim(track, 14, 16, 0.1)).finished).toBe(false);
+  });
+});
+
+describe('gates in Endless Descent', () => {
+  const flat = (own: Partial<Record<PowerId, number>> = {}) => { const s = new Sim(new Track({ seed: 1, features: [] }), 14, 30); Object.assign(s.own, own); return s; };
+  const roll = (s: Sim, secs: number, steer = 0) => { for (let i = 0; i < secs * 60 && s.outcome === 'running'; i++) s.update(1 / 60, steer); };
+  it('come first at 150 m, then about every 300 m, on open floor, with three different powers', () => {
+    const t = new Track({ seed: 5, features: ENDLESS, gates: r => offer(noPowers(), r) }); t.ensure(2000);
+    expect(t.gates.length).toBeGreaterThanOrEqual(6);
+    t.gates.forEach((g, i) => {
+      expect(g.row - (FIRST_GATE + i * GATE_EVERY)).toBeGreaterThanOrEqual(0); expect(g.row - (FIRST_GATE + i * GATE_EVERY)).toBeLessThan(60);
+      expect(new Set(g.powers).size).toBe(3);
+      for (let r = g.row - 10; r < g.row + 6; r++) expect(t.rows[r].cells.every(v => v === T.Floor)).toBe(true);
+    });
+    const c = new Track({ seed: 5, features: ENDLESS }); c.ensure(2000); expect(c.gates.length).toBe(0);
+  });
+  it('the gate you roll through is the power you get, once', () => {
+    for (const [x, i] of [[-4, 0], [0, 1], [4, 2]]) {
+      const s = new Sim(new Track({ seed: 5, features: [], gates: () => ['shield', 'magnet', 'glide'] }), 20, 20);
+      while (s.z < 420) { s.x = x; s.vx = 0; s.update(1 / 60, 0); }
+      expect([s.own.shield, s.own.magnet, s.own.glide]).toEqual([0, 1, 2].map(k => k === i ? 1 : 0));
+    }
+  });
+  it('rails keep you on while you choose a gate', () => {
+    for (const dir of [-1, 1]) {
+      const s = new Sim(new Track({ seed: 5, features: [], gates: () => ['shield', 'magnet', 'glide'] }), 20, 20);
+      s.track.ensure(400); const row = s.track.gates[0].row;
+      s.z = (row - 11) * ROW; while (s.z < (row + 1) * ROW && s.outcome === 'running') s.update(1 / 60, dir);
+      expect(s.outcome).toBe('running'); expect(s.track.gates[0].taken).toBe(dir < 0 ? 0 : 2);
+    }
+  });
+  it('a shield saves you from one fall and one pillar, then it is gone', () => {
+    const s = flat({ shield: 1 }); roll(s, 1.2, 1); roll(s, 0.7, -1); expect(s.outcome).toBe('running'); expect(s.own.shield).toBe(0);
+    const p = flat({ shield: 1 }); p.track.ensure(40); p.track.rows[12].cells.fill(T.Block); roll(p, 2); expect(p.outcome).toBe('running'); expect(p.own.shield).toBe(0);
+    const q = flat(); q.track.ensure(40); q.track.rows[12].cells.fill(T.Block); roll(q, 2); expect(q.outcome).toBe('crash');
+  });
+  it('double jump goes once more in the air, and only with the power', () => {
+    const peak = (d: number) => { const s = flat({ double: d }); let m = 0; for (let i = 0; i < 90; i++) { if ([2, 20, 32].includes(i)) s.jump(); s.update(1 / 60, 0); m = Math.max(m, s.y); } return m; };
+    expect(peak(1)).toBeGreaterThan(peak(0) + 0.8); expect(peak(0)).toBeLessThan(1.8);
+  });
+  it('glide lengthens a jump, slow down takes a quarter off, and the magnet reaches further', () => {
+    const air = (g: number) => { const s = flat({ glide: g }); s.update(1 / 60, 0); s.jump(); let t = 0; do { s.update(1 / 60, 0); t++; } while (!s.grounded); return t; };
+    expect(air(1)).toBeGreaterThan(air(0) + 3);
+    const s = new Sim(new Track({ seed: 5, features: [], gates: () => ['slow', 'slow', 'slow'] }), 28, 28, 0); roll(s, 12); expect(s.speed).toBeCloseTo(21, 5);
+    const got = (m: number) => { const q = flat({ magnet: m }); q.track.ensure(60); q.track.rows.forEach(r => { r.gems = []; }); q.track.rows[12].gems = [5]; roll(q, 2); return q.gems; };
+    expect(got(0)).toBe(0); expect(got(2)).toBe(1);
+  });
+  it('never offers a power that is full', () => {
+    const own = { ...noPowers(), double: 1, glide: 1, small: 1, shield: 2 }; let k = 1;
+    for (let i = 0; i < 30; i++) for (const id of offer(own, () => (k = (k * 16807) % 2147483647) / 2147483647)) expect(own[id]).toBeLessThan(POWERS.find(p => p.id === id)!.max);
   });
 });
