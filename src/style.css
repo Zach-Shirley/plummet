@@ -85,3 +85,4 @@ html, body { margin: 0; height: 100%; background: #1b1340; overflow: hidden; tou
 .choices b { font-size: 14px; }
 .choices small { font-size: 12px; line-height: 1.2; color: var(--muted); }
 @media (max-height: 520px) { .choices small { display: none; } .banner { top: 36%; font-size: 26px; } }
+@media (max-width: 600px) { .powers { position: fixed; left: 10px; bottom: max(14px, env(safe-area-inset-bottom)); } }
