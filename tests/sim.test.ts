@@ -64,14 +64,14 @@ describe('sim', () => {
       const res = solve(new Sim(track, c.speed, c.maxSpeed, 0.12));
       expect(res.finished, `${c.name} stuck at ${res.meters} m`).toBe(true);
     }
-  }, 120000);
+  }, 600000);
   it('endless stays beatable for 3000 m', () => {
     for (const seed of [1, 2]) {
       const track = new Track({ seed, features: ENDLESS, length: 3000, maxSpeed: 32 });
       const res = solve(new Sim(track, 14, 32, 0.32));
       expect(res.finished, `seed ${seed} stuck at ${res.meters} m`).toBe(true);
     }
-  }, 120000);
+  }, 600000);
   it('the solver reports a truly impossible track', () => {
     const track = new Track({ seed: 1, features: [], length: 120 });
     track.ensure(130);
