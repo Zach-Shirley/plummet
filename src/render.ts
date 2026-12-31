@@ -42,7 +42,7 @@ export class View {
   private sweepMat: THREE.MeshStandardMaterial;
   private ball: THREE.Mesh;
   private ballGlow: THREE.Sprite;
-  private chunks = new Map<number, { group: THREE.Group; gems: Map<string, THREE.Object3D> }>();
+  private chunks = new Map<number, { group: THREE.Group; gems: Map<string, THREE.Object3D>; stand: Map<string, number>; blocks?: THREE.InstancedMesh; edges?: THREE.BufferGeometry }>();
   private sweepers = new Map<number, THREE.Mesh>();
   private ridges: THREE.LineSegments[] = [];
   private sunMesh: THREE.Mesh;
@@ -53,6 +53,7 @@ export class View {
   private gates = new Map<Gates, THREE.Group>();
   private pulled: THREE.Object3D[] = [];     // sparks on their way to a magnet
   private bubble!: THREE.Mesh;               // the shield
+  private hot = new THREE.Color(0xffc23a);    // the orb's stripe while it can smash
   zoneIndex = 0;
 
   constructor(private canvas: HTMLCanvasElement, private track: Track) {
@@ -199,7 +200,7 @@ export class View {
     this.track.ensure(r0 + CHUNK);
     const floors: THREE.Matrix4[] = [], pillars: THREE.Matrix4[] = [], ramps: THREE.Matrix4[] = [];
     const m = new THREE.Matrix4();
-    const pillarEdges: number[] = [];
+    const pillarEdges: number[] = [], stand = new Map<string, number>();
     for (let r = r0; r < r0 + CHUNK; r++) {
       const row = this.track.rows[r];
       const zc = r * ROW + ROW / 2;
@@ -207,6 +208,7 @@ export class View {
         const xc = -HALF + (c + 0.5) * CELL;
         if (t === T.Floor || t === T.Block) floors.push(m.clone().makeTranslation(xc, -0.2, zc));
         if (t === T.Block) {
+          stand.set(`${r}:${c}`, pillars.length);
           pillars.push(m.clone().makeTranslation(xc, PILLAR_H / 2, zc));
           const h = PILLAR / 2, y0 = 0, y1 = PILLAR_H;
           const corners = [[-h, -h], [h, -h], [h, h], [-h, h]];
@@ -234,16 +236,30 @@ export class View {
       list.forEach((mm, i) => im.setMatrixAt(i, mm));
       im.instanceMatrix.needsUpdate = true;
       group.add(im);
+      return im;
     };
     inst(new THREE.BoxGeometry(CELL * 0.97, 0.4, ROW * 0.97), this.tileMat, floors);
-    inst(new THREE.BoxGeometry(PILLAR, PILLAR_H, PILLAR), this.pillarMat, pillars);
+    const blocks = inst(new THREE.BoxGeometry(PILLAR, PILLAR_H, PILLAR), this.pillarMat, pillars);
+    let edges: THREE.BufferGeometry | undefined;
     inst(new THREE.BoxGeometry(CELL * 0.92, 0.2, Math.hypot(ROW, 0.9)), this.rampMat, ramps);
     if (pillarEdges.length) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pillarEdges, 3));
+      edges = g;
       group.add(new THREE.LineSegments(g, this.pillarEdge));
     }
     this.world.add(group);
-    this.chunks.set(ci, { group, gems });
+    this.chunks.set(ci, { group, gems, stand, blocks, edges });
+  }
+  /** A pillar breaks: take it off the track and throw its pieces about. */
+  smash(row: number, col: number) {
+    const ch = this.chunks.get(Math.floor(row / CHUNK)), i = ch?.stand.get(`${row}:${col}`);
+    if (ch?.blocks && i !== undefined) {
+      ch.blocks.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); ch.blocks.instanceMatrix.needsUpdate = true;
+      const p = ch.edges!.getAttribute('position') as THREE.BufferAttribute, each = 16;   // 4 sides, 2 lines, 2 ends
+      for (let k = i * each; k < (i + 1) * each; k++) p.setXYZ(k, 0, -50, 0);
+      p.needsUpdate = true;
+    }
+    this.burst(-HALF + (col + 0.5) * CELL, PILLAR_H / 2, row * ROW + ROW / 2, 60, 0xffc23a, 22);
   }
   private gemGeo = new THREE.OctahedronGeometry(0.32, 0);
 
@@ -273,14 +289,18 @@ export class View {
 
   crash(sim: Sim) {
     this.ball.visible = false; this.ballGlow.visible = false;
-    const n = 90, pos = new Float32Array(n * 3);
+    this.burst(sim.x, sim.y + R, sim.z, 90, 0xffffff, 0);
+  }
+  private burst(x: number, y: number, z: number, n: number, color: number, forward: number) {
+    if (this.shards) { this.world.remove(this.shards); this.shards.geometry.dispose(); }
+    const pos = new Float32Array(n * 3);
     this.shardVel = [];
     for (let i = 0; i < n; i++) {
-      pos[i * 3] = sim.x; pos[i * 3 + 1] = sim.y + R; pos[i * 3 + 2] = sim.z;
-      this.shardVel.push(new THREE.Vector3((Math.random() - 0.5) * 10, Math.random() * 8, (Math.random() - 0.2) * 10));
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+      this.shardVel.push(new THREE.Vector3((Math.random() - 0.5) * 10, Math.random() * 8, (Math.random() - 0.2) * 10 + forward));
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    this.shards = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, transparent: true }));
+    this.shards = new THREE.Points(geo, new THREE.PointsMaterial({ color, size: 0.22, transparent: true }));
     this.world.add(this.shards);
   }
 
@@ -336,10 +356,9 @@ export class View {
       });
     }
     // ball
-    const size = sim.r / R;
-    this.ball.scale.setScalar(this.ball.scale.x + (size - this.ball.scale.x) * Math.min(1, dt * 8));
+    this.ball.scale.setScalar(sim.own.smash ? 1.12 : 1);
     this.bubble.visible = this.ball.visible && (sim.own.shield > 0 || sim.safe > 0) && (!sim.safe || Math.sin(sim.time * 40) > 0);
-    this.bubble.position.set(sim.x, sim.y + sim.r, sim.z); this.bubble.scale.setScalar(size * (1 + Math.max(0, sim.own.shield - 1) * 0.2));
+    this.bubble.position.set(sim.x, sim.y + sim.r, sim.z);
     this.ball.position.set(sim.x, sim.y + sim.r, sim.z);
     this.ball.rotation.x += (sim.speed * dt) / R * (sim.outcome === 'running' ? 1 : 0);
     this.ball.rotation.z = -sim.vx * 0.04;
@@ -360,6 +379,7 @@ export class View {
     const into = (m % ZONE_METERS) / ZONE_METERS;
     this.zoneIndex = zi % ZONES.length;
     this.applyZone(zi, into < 0.85 ? 1 : 1 - (into - 0.85) / 0.15);
+    ((this.ball.getObjectByName('stripe') as THREE.Mesh).material as THREE.MeshBasicMaterial).color.lerp(this.hot, sim.own.smash ? 1 : 0);
 
     // camera follows in world space
     this.world.updateMatrixWorld();

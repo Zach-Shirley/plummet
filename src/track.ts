@@ -1,5 +1,5 @@
 // Track generation and collision queries. No rendering.
-import { FIRST_GATE, GATE_EVERY, type PowerId } from './powers';
+import { FIRST_GATE, GATE_EVERY, THEMES, type PowerId, type ThemeId } from './powers';
 // The track is a grid: COLS columns across, rows of ROW units along the run (z grows downhill).
 
 export const COLS = 7;
@@ -10,7 +10,7 @@ export const HALF = (COLS * CELL) / 2;
 export const enum T { Hole = 0, Floor = 1, Block = 2, Ramp = 3 }
 
 export interface Sweeper { row: number; amp: number; speed: number; phase: number; width: number; }
-export interface Gates { row: number; powers: PowerId[]; taken: number }
+export interface Gates { row: number; powers: PowerId[]; next: ThemeId; taken: number }
 export interface Row { cells: T[]; gems: number[]; finish?: boolean; }
 
 export function rng(seed: number) {
@@ -20,7 +20,7 @@ export function rng(seed: number) {
 
 export type Feature = 'holes' | 'gaps' | 'blocks' | 'sweepers' | 'ramps' | 'narrow';
 
-export interface TrackOptions { seed: number; features: Feature[]; length?: number; difficulty?: (row: number) => number; maxSpeed?: number; gates?: (rand: () => number) => PowerId[]; }
+export interface TrackOptions { seed: number; features: Feature[]; length?: number; difficulty?: (row: number) => number; maxSpeed?: number; gates?: (rand: () => number, next: ThemeId) => PowerId[]; }
 
 const full = (): T[] => Array(COLS).fill(T.Floor);
 
@@ -76,13 +76,17 @@ export class Track {
     }
     if (this.o.gates && at >= FIRST_GATE + this.gates.length * GATE_EVERY) {
       // three gates side by side on open floor, with room to choose before and to breathe after
+      // what comes next is never the same twice running
+      const next = this.pick(THEMES.filter(t => t.id !== this.gates[this.gates.length - 1]?.next)).id;
       for (let i = 0; i < 12; i++) this.push(full());
-      this.gates.push({ row: this.rows.length, powers: this.o.gates(this.rand), taken: -1 });
+      this.gates.push({ row: this.rows.length, powers: this.o.gates(this.rand, next), next, taken: -1 });
       for (let i = 0; i < 7; i++) this.push(full());
       return;
     }
     const d = this.diff(at);
     const f = this.features;
+    const theme = this.gates[this.gates.length - 1]?.next;
+    if (theme && this.rand() < 0.8) { this.themed(theme, d); this.gemTrail(Math.max(1, Math.round(4 - d * 3))); return; }
     const options: (() => void)[] = [() => this.gemTrail(4 + this.r(4))];
     if (f.includes('holes')) options.push(() => this.holes(d));
     if (f.includes('gaps')) options.push(() => this.gap(d));
@@ -94,6 +98,25 @@ export class Track {
     // breathing room shrinks with difficulty
     const rest = Math.max(1, Math.round(4 - d * 3));
     this.gemTrail(rest);
+  }
+
+  /** One pattern of the stretch you were told about. */
+  private themed(id: ThemeId, d: number) {
+    if (id === 'pillars') { this.blocks(d * 0.35); this.gemTrail(2); }
+    else if (id === 'broken') this.pick([() => this.gap(d + 0.15), () => this.gap(d + 0.15), () => this.ramp(d), () => this.narrow(d)])();
+    else if (id === 'sweepers') { this.sweeper(d * 0.5); this.gemTrail(2); }
+    else if (id === 'tightrope') this.pick([() => this.narrow(d), () => this.narrow(d), () => this.holes(d)])();
+    else this.river(d);
+  }
+
+  /** Sparks from side to side, more than you can reach without a magnet, with a few holes. */
+  private river(d: number) {
+    const n = 8 + this.r(5);
+    for (let i = 0; i < n; i++) {
+      const c = full(), mid = 3 + Math.round(2.4 * Math.sin((this.rows.length + i) / 5));
+      if (i % 4 === 2) for (let k = 0; k < 1 + Math.round(d); k++) c[this.r(COLS)] = T.Hole;
+      this.push(c, i % 2 ? [] : [mid, (mid + 3) % COLS, (mid + 5) % COLS].filter(k => c[k] === T.Floor));
+    }
   }
 
   private holes(d: number) {

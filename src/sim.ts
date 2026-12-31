@@ -1,6 +1,6 @@
 // Ball physics on the track, in track-local coordinates (x across, y up, z downhill). No rendering.
 import { Track, T, ROW, CELL, HALF, type Feature } from './track';
-import { RAILS, noPowers, type Owned, type PowerId } from './powers';
+import { RAILS, USES, noPowers, type Owned, type PowerId } from './powers';
 
 export const R = 0.5;          // ball radius
 export const PILLAR = 1.1;     // pillar footprint (cells are 1.6 wide)
@@ -8,6 +8,7 @@ export const PILLAR_H = 1.1;
 const GRAVITY = 24;
 const JUMP_V = 8.6;
 const LATERAL = 11;
+const SLOW = 0.7;
 
 export interface Course { name: string; brief: string; seed: number; features: Feature[]; meters: number; speed: number; maxSpeed: number; }
 
@@ -34,11 +35,13 @@ export class Sim {
   gems = 0;
   outcome: Outcome = 'running';
   collected = new Set<string>();
-  events: ('jump' | 'land' | 'gem' | 'launch' | 'crash' | 'fall' | 'finish' | 'gate' | 'saved' | 'double')[] = [];
+  events: ('jump' | 'land' | 'gem' | 'launch' | 'crash' | 'fall' | 'finish' | 'gate' | 'saved' | 'double' | 'smash')[] = [];
   own: Owned = noPowers();
   lastGate: PowerId | null = null;
+  smashed: { row: number; col: number }[] = [];   // pillars broken by a Smash orb
+  calm = false;                // slowed down: no speeding up until the next gates
   safe = 0;                    // seconds of rolling through things after the shield breaks
-  private flips = 0;           // extra jumps used since the ground
+  private flipped = false;     // one extra jump each time you leave the ground
   private coyote = 0;
   private jumpBuffer = 0;
   private wasRamp = false;
@@ -48,8 +51,7 @@ export class Sim {
     this.speed = speed; this.maxSpeed = maxSpeed;
   }
 
-  /** How wide the orb is: the small orb is about two thirds. */
-  get r() { return this.own.small ? R * 0.66 : R; }
+  readonly r = R;
   get meters() { return Math.floor(this.z / 2); }
 
   jump() { this.jumpBuffer = 0.14; }
@@ -60,7 +62,7 @@ export class Sim {
       return;
     }
     this.time += dt;
-    this.speed = Math.min(this.maxSpeed, this.speed + this.accel * dt);
+    this.speed = Math.min(this.maxSpeed, this.speed + (this.calm ? 0 : this.accel) * dt);
     this.z += this.speed * dt;
     this.track.ensure(Math.floor(this.z / ROW) + 80);
 
@@ -73,16 +75,16 @@ export class Sim {
     this.jumpBuffer -= dt;
     this.coyote -= dt;
     this.safe = Math.max(0, this.safe - dt);
-    if (this.grounded) this.flips = 0;
-    if (this.jumpBuffer > 0 && !this.grounded && this.coyote <= 0 && this.flips < this.own.double) {
-      this.flips++; this.vy = JUMP_V; this.jumpBuffer = 0; this.events.push('double');
+    if (this.grounded) this.flipped = false;
+    if (this.jumpBuffer > 0 && !this.grounded && this.coyote <= 0 && !this.flipped && this.own.double > 0) {
+      this.flipped = true; this.own.double--; this.vy = JUMP_V; this.jumpBuffer = 0; this.events.push('double');
     }
     if (this.jumpBuffer > 0 && (this.grounded || this.coyote > 0)) {
       this.vy = JUMP_V; this.grounded = false; this.coyote = 0; this.jumpBuffer = 0;
       this.events.push('jump');
     }
 
-    this.vy -= GRAVITY * (this.own.glide && this.vy < 0 ? 0.6 : 1) * dt;
+    this.vy -= GRAVITY * (this.own.glide && this.vy < 0 ? 0.42 : 1) * dt;
     this.y += this.vy * dt;
     const h = this.track.heightAt(this.x, this.z);
     const onRamp = this.track.cellAt(this.x, this.z) === T.Ramp;
@@ -113,7 +115,11 @@ export class Sim {
       for (let r = pr - 1; r <= pr + 1; r++) for (let c = pc - 1; c <= pc + 1; c++) {
         if (this.track.rows[r]?.cells[c] !== T.Block) continue;
         const px = -HALF + (c + 0.5) * CELL, pz = r * ROW + ROW / 2;
-        if (Math.abs(this.x - px) < PILLAR / 2 + this.r * 0.6 && Math.abs(this.z - pz) < PILLAR / 2 + this.r * 0.6) return this.hit('crash');
+        if (Math.abs(this.x - px) < PILLAR / 2 + this.r * 0.6 && Math.abs(this.z - pz) < PILLAR / 2 + this.r * 0.6) {
+          if (!this.own.smash) return this.hit('crash');
+          this.own.smash--; this.gems++; this.smashed.push({ row: r, col: c });
+          this.track.rows[r].cells[c] = T.Floor; this.events.push('smash');
+        }
       }
     }
     // sweepers
@@ -143,8 +149,10 @@ export class Sim {
   }
 
   private take(id: PowerId) {
-    this.own[id]++; this.lastGate = id;
-    if (id === 'slow') this.speed = Math.max(14, this.speed * 0.75);
+    this.own[id] += USES[id] ?? 1; this.lastGate = id;
+    if (this.calm) this.speed /= SLOW;   // back to the speed you had
+    this.calm = id === 'slow';
+    if (this.calm) this.speed *= SLOW;
     this.events.push('gate');
   }
   /** Something that would end the run, unless a shield is left. */
