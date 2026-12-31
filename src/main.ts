@@ -147,7 +147,7 @@ const anyOpen = () => OVERLAYS.some(o => !$(o).hidden);
 function show(id: string) {
   for (const o of OVERLAYS) $(o).hidden = o !== id;
   if (id === 'end' || id === 'paused') (document.activeElement as HTMLElement | null)?.blur();
-  else ($(id).querySelector('button') as HTMLElement | null)?.focus();
+  else ($(id).querySelector('button') as HTMLElement | null)?.focus({ preventScroll: true });
 }
 function hideAll() { for (const o of OVERLAYS) $(o).hidden = true; }
 let endPrimary = () => {}, endSecondary = () => {};
@@ -196,7 +196,7 @@ click('play-endless', () => start({ kind: 'endless' }));
 click('play-courses', openCourses);
 click('courses-back', openMenu);
 click('how-btn', () => show('how'));
-click('how-close', () => { store.set('seenHow', 1); openMenu(); });
+click('how-close', () => start({ kind: 'endless' }));
 click('resume', () => pause(false));
 click('restart', () => { saveBest(); start(mode); });
 click('quit', () => { saveBest(); openMenu(); });

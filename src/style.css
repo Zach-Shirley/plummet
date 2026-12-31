@@ -89,3 +89,5 @@ html, body { margin: 0; height: 100%; background: #1b1340; overflow: hidden; tou
 .choices p { grid-column: 1 / -1; justify-self: center; margin: 0; padding: 5px 16px; border-radius: 999px; font-size: 16px; background: rgba(20, 8, 40, 0.82); }
 .choices p b { font-size: 16px; }
 @media (max-height: 520px) { .choices p { padding: 2px 12px; font-size: 14px; } .choices p b { font-size: 14px; } }
+/* sideways phones: the whole menu fits without scrolling */
+@media (max-height: 460px) { .panel { padding: 14px 22px; gap: 7px; } .logo { font-size: 32px; } #menu .btn { min-height: 44px; padding-block: 8px; } #menu .records { margin: 0; } .how { margin-block: 0; } }
