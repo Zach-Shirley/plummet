@@ -86,7 +86,7 @@ describe('sim', () => {
 describe('gates in Endless Descent', () => {
   const flat = (own: Partial<Record<PowerId, number>> = {}) => { const s = new Sim(new Track({ seed: 1, features: [] }), 14, 30); Object.assign(s.own, own); return s; };
   const roll = (s: Sim, secs: number, steer = 0) => { for (let i = 0; i < secs * 60 && s.outcome === 'running'; i++) s.update(1 / 60, steer); };
-  it('come first at 150 m, then about every 300 m, on open floor, with three different powers', () => {
+  it('come first at 120 m, then about every 200 m, on open floor, with three different powers', () => {
     const t = new Track({ seed: 5, features: ENDLESS, gates: r => offer(noPowers(), r) }); t.ensure(2000);
     expect(t.gates.length).toBeGreaterThanOrEqual(6);
     t.gates.forEach((g, i) => {

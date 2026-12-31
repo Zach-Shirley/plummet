@@ -50,6 +50,9 @@ export class Track {
   private r(n: number) { return Math.floor(this.rand() * n); }
   private pick<X>(a: X[]) { return a[this.r(a.length)]; }
 
+  /** Only Endless Descent has gates. */
+  get endless() { return !!this.o.gates; }
+
   // Makes sure rows exist up to index n.
   ensure(n: number) {
     while (this.rows.length <= n) this.addPattern();

@@ -1,7 +1,7 @@
 // three.js scene: a chrome orb on a neon wireframe track that tilts downhill, under a dusk sky.
 import * as THREE from 'three';
 import { Track, T, COLS, CELL, ROW, HALF, type Gates } from './track';
-import { RAILS, power } from './powers';
+import { RAILS, power, type ThemeId } from './powers';
 import { PILLAR, PILLAR_H, R, type Sim } from './sim';
 
 const SLOPE = 0.2;          // downhill tilt (radians)
@@ -14,6 +14,12 @@ export const ZONES: Zone[] = [
   { name: 'Aurora Rift', skyTop: 0x021424, skyBottom: 0x0f7a6b, sun: 0x9dffcf, grid: 0x5cffb0, pillar: 0xb68cff, fog: 0x06261f },
   { name: 'Ember Void', skyTop: 0x0a0000, skyBottom: 0x8a1c05, sun: 0xffa040, grid: 0xff6a2a, pillar: 0xffe066, fog: 0x2a0700 },
 ];
+/** In Endless Descent each kind of stretch has its own colours, so you can see where you are. */
+export const LOOKS: Record<ThemeId, Zone> = {
+  pillars: ZONES[1], broken: ZONES[2], sweepers: ZONES[3],
+  tightrope: { name: 'Tightrope', skyTop: 0x020a2e, skyBottom: 0x2f7fe0, sun: 0xeaf6ff, grid: 0xd6ecff, pillar: 0xff5a7a, fog: 0x0a1c4a },
+  sparks: { name: 'Spark river', skyTop: 0x1c0a2e, skyBottom: 0xb8791a, sun: 0xfff0a8, grid: 0xffd24a, pillar: 0x5ad1ff, fog: 0x33200a },
+};
 export const ZONE_METERS = 450;
 
 function gridTexture() {
@@ -55,6 +61,7 @@ export class View {
   private bubble!: THREE.Mesh;               // the shield
   private hot = new THREE.Color(0xffc23a);    // the orb's stripe while it can smash
   zoneIndex = 0;
+  private look = ZONES[0]; private lookFrom = ZONES[0]; private lookT = 1;   // Endless: from one stretch's colours to the next
 
   constructor(private canvas: HTMLCanvasElement, private track: Track) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -186,7 +193,8 @@ export class View {
     if (this.finishGate) { this.world.remove(this.finishGate); this.finishGate = null; }
     this.ball.visible = true; this.ballGlow.visible = true;
     this.zoneIndex = 0;
-    this.applyZone(0, 1);
+    this.look = this.lookFrom = ZONES[0]; this.lookT = 1;
+    this.applyZone(ZONES[0], ZONES[0], 1);
   }
 
   private disposeGroup(g: THREE.Group) {
@@ -304,10 +312,9 @@ export class View {
     this.world.add(this.shards);
   }
 
-  private applyZone(i: number, k: number) {
-    const a = ZONES[i % ZONES.length], b = ZONES[(i + 1) % ZONES.length];
+  private applyZone(a: Zone, b: Zone, k: number) {
     const mix = (x: number, y: number) => new THREE.Color(x).lerp(new THREE.Color(y), 1 - k);
-    // k = 1 means fully zone i
+    // k = 1 means fully a
     (this.skyMat.uniforms.top.value as THREE.Color).copy(mix(a.skyTop, b.skyTop));
     (this.skyMat.uniforms.bottom.value as THREE.Color).copy(mix(a.skyBottom, b.skyBottom));
     (this.scene.fog as THREE.Fog).color.copy(mix(a.fog, b.fog));
@@ -378,7 +385,11 @@ export class View {
     const zi = Math.floor(m / ZONE_METERS);
     const into = (m % ZONE_METERS) / ZONE_METERS;
     this.zoneIndex = zi % ZONES.length;
-    this.applyZone(zi, into < 0.85 ? 1 : 1 - (into - 0.85) / 0.15);
+    const past = this.track.gates.filter(g => g.taken >= 0).pop();
+    if (past && LOOKS[past.next] !== this.look) { this.lookFrom = this.look; this.look = LOOKS[past.next]; this.lookT = 0; }
+    this.lookT = Math.min(1, this.lookT + dt / 0.9);
+    if (this.track.endless) this.applyZone(this.look, this.lookFrom, this.lookT);
+    else this.applyZone(ZONES[zi % ZONES.length], ZONES[(zi + 1) % ZONES.length], into < 0.85 ? 1 : 1 - (into - 0.85) / 0.15);
     ((this.ball.getObjectByName('stripe') as THREE.Mesh).material as THREE.MeshBasicMaterial).color.lerp(this.hot, sim.own.smash ? 1 : 0);
 
     // camera follows in world space

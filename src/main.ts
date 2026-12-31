@@ -2,7 +2,7 @@ import './style.css';
 import { HALF, ROW, Track, type Gates } from './track';
 import { Sim, COURSES, ENDLESS, totalGems, type Course } from './sim';
 import { noPowers, offer, power, POWERS, theme } from './powers';
-import { View, ZONES, ZONE_METERS } from './render';
+import { View, ZONES } from './render';
 import { getPrefs, roll, setMusic, setSfx, sfx, unlock } from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -21,7 +21,6 @@ let sim = new Sim(track, 0, 0, 0);
 let view: View;
 let running = false, paused = false, ended = false;
 let courseRows = 0, courseGems = 0;
-let lastZone = 0;
 let runBest = 0;
 let endTimer = 0;
 
@@ -38,7 +37,7 @@ resize();
 
 // ---------- flow ----------
 function start(m: Mode) {
-  mode = m; ended = false; paused = false; lastZone = 0;
+  mode = m; ended = false; paused = false;
   clearTimeout(endTimer);
   runBest = store.num('best');
   if (m.kind === 'endless') {
@@ -90,7 +89,8 @@ function hud() {
   $('gems').textContent = mode.kind === 'course' ? `${sim.gems}/${courseGems}` : String(sim.gems);
   const score = sim.meters + sim.gems * 25;
   $('best').textContent = String(Math.max(runBest, score));
-  $('zone').textContent = ZONES[view.zoneIndex].name;
+  const past = track.gates.filter(g => g.taken >= 0).pop(), t = past && theme(past.next);
+  $('zone').textContent = t ? `${t.icon} ${t.name}` : ZONES[track.endless ? 0 : view.zoneIndex].name;
   if (mode.kind === 'course') $('progress-bar').style.width = `${Math.min(100, (sim.z / (courseRows * ROW)) * 100)}%`;
 }
 
@@ -127,8 +127,8 @@ function finish() {
       $('end-text').textContent = `${c.name}: ${sim.gems} of ${courseGems} sparks. 2 stars at 40%, 3 stars at 70%.` + (prevBest > s ? ` Your best is still ${'★'.repeat(prevBest)}.` : s > prevBest && prevBest ? ' New best!' : '');
       $('end-stars').innerHTML = '★'.repeat(s) + '<i>' + '★'.repeat(3 - s) + '</i>';
       const next = idx + 1 < COURSES.length;
-      $('end-primary').textContent = next ? 'Next course' : 'Back to courses';
-      endPrimary = () => next ? start({ kind: 'course', index: idx + 1 }) : openCourses();
+      $('end-primary').textContent = next ? 'Next course' : 'Play Endless Descent';
+      endPrimary = () => next ? start({ kind: 'course', index: idx + 1 }) : start({ kind: 'endless' });
     } else {
       $('end-title').textContent = sim.outcome === 'fall' ? 'Over the edge' : 'Wiped out';
       $('end-text').textContent = `${c.name}: you made it ${Math.round((sim.z / (courseRows * ROW)) * 100)}% of the way.`;
@@ -285,8 +285,6 @@ function frame(now: number) {
     roll(sim.speed, sim.grounded, running);
     const ahead = track.gates.find(g => g.taken < 0), see = Math.max(45, sim.speed * 1.9);   // nearly four seconds to choose, at any speed
     choices(ahead && ahead.row - sim.meters < see ? ahead : null);
-    const zi = Math.floor(sim.meters / ZONE_METERS);
-    if (zi > lastZone && mode.kind === 'endless') { lastZone = zi; banner(ZONES[zi % ZONES.length].name); sfx('zone'); }
     hud();
   } else if (ended) {
     sim.update(dt, 0);

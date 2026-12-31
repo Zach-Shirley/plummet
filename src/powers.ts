@@ -24,7 +24,7 @@ export const power = (id: PowerId) => POWERS.find(p => p.id === id)!;
 export type Owned = Record<PowerId, number>;
 export const noPowers = (): Owned => ({ shield: 0, magnet: 0, double: 0, slow: 0, glide: 0, smash: 0 });
 export const RAILS = { before: 12, after: 3 };   // rows with side rails around the gates, so choosing can't roll you off
-export const FIRST_GATE = 150, GATE_EVERY = 300;   // metres
+export const FIRST_GATE = 120, GATE_EVERY = 200;   // metres
 
 export const USES: Partial<Record<PowerId, number>> = { double: 3, smash: 6 };   // how many go's one gate gives
 /** Three different powers you can still use more of. One of them always suits what comes next. */

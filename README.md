@@ -11,7 +11,7 @@ Steer a chrome orb down a neon wireframe canyon at dusk. It rolls faster and fas
 ## How to play
 
 - **Endless Descent**: as far as you can, for a high score (metres + 25 per spark).
-- **Gates** in Endless Descent: at 150 m, then about every 300 m, the track runs through three gates side by side. The one you roll through is yours. Before you choose, the screen names the **next stretch**: a pillar forest, a broken bridge, sweeper alley, a tightrope or a spark river.
+- **Gates** in Endless Descent: at 120 m, then about every 200 m, the track runs through three gates side by side. The one you roll through is yours. Before you choose, the screen names the **next stretch**: a pillar forest, a broken bridge, sweeper alley, a tightrope or a spark river. Each has its own colours.
   - For keeps: spark magnet, glide.
   - Until used: shield (saves you once), double jump (3 extra jumps), smash (breaks 6 pillars, a spark for each).
   - Until the next gates: slow down. It helps in tight places, but jumps get shorter.
